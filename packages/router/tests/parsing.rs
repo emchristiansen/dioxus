@@ -19,6 +19,33 @@ fn Dynamic(id: usize) -> Element {
     unimplemented!()
 }
 
+#[test]
+#[deny(unreachable_code)]
+fn infallible_route_segments() {
+    #[component]
+    fn Files(bucket: String, path: Vec<String>) -> Element {
+        unimplemented!()
+    }
+
+    #[derive(Routable, Clone, PartialEq, Debug)]
+    enum Route {
+        #[route("/files/:bucket/:..path")]
+        Files { bucket: String, path: Vec<String> },
+        #[route("/number/:id")]
+        Dynamic { id: usize },
+    }
+
+    assert_eq!(
+        Route::from_str("/files/photos/2026/june").unwrap(),
+        Route::Files {
+            bucket: "photos".into(),
+            path: vec!["2026".into(), "june".into()],
+        }
+    );
+    assert!(Route::from_str("/files").is_err());
+    assert!(Route::from_str("/number/invalid").is_err());
+}
+
 // Make sure trailing '/'s work correctly
 #[test]
 fn trailing_slashes_parse() {
