@@ -1,7 +1,7 @@
 [package]
 name = "dioxus-liveview"
 version = { workspace = true }
-edition = "2021"
+edition = "2024"
 repository = "https://github.com/DioxusLabs/dioxus/"
 homepage = "https://dioxuslabs.com/learn/0.7/getting_started"
 keywords = ["dom", "ui", "gui", "react", "liveview"]
@@ -26,7 +26,7 @@ dioxus-html = { workspace = true, features = ["serialize"] }
 dioxus-document = { workspace = true }
 dioxus-history = { workspace = true }
 rustc-hash = { workspace = true }
-dioxus-core = { workspace = true, features = ["serialize"] }
+dioxus-vdom = { workspace = true, features = ["serialize"] }
 dioxus-interpreter-js = { workspace = true, features = ["binary-protocol"] }
 dioxus-devtools = { workspace = true, optional = true }
 dioxus-cli-config = { workspace = true }
@@ -39,7 +39,7 @@ axum = { workspace = true, optional = true, default-features = true, features = 
 tokio = { workspace = true, features = ["full"] }
 axum = { workspace = true, features = ["ws"] }
 tower = { workspace = true }
-dioxus = { workspace = true }
+dioxus = { path = "../dioxus" }
 
 [features]
 default = ["devtools", "multi-thread"]
@@ -56,3 +56,6 @@ doc-scrape-examples = true
 name = "axum_stress"
 required-features = ["axum"]
 doc-scrape-examples = true
+
+[lints]
+workspace = true

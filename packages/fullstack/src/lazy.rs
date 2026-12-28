@@ -1,6 +1,6 @@
 #![allow(clippy::needless_return)]
 
-use dioxus_core::CapturedError;
+use dioxus_vdom::CapturedError;
 use std::{hint::black_box, prelude::rust_2024::Future, sync::atomic::AtomicBool};
 
 /// `Lazy` is a thread-safe, lazily-initialized global variable.
@@ -40,7 +40,9 @@ impl<T: Send + Sync + 'static> Lazy<T> {
         E: Into<CapturedError>,
     {
         if std::mem::size_of::<F>() != 0 {
-            panic!("The constructor function must be a zero-sized type (ZST). Consider using a function pointer or a closure without captured variables.");
+            panic!(
+                "The constructor function must be a zero-sized type (ZST). Consider using a function pointer or a closure without captured variables."
+            );
         }
 
         // Prevent the constructor from being optimized out
@@ -135,7 +137,11 @@ where
     G: Future<Output = Result<T, E>> + Send + 'static,
     E: Into<CapturedError>,
 {
-    assert_eq!(std::mem::size_of::<F>(), 0, "The constructor function must be a zero-sized type (ZST). Consider using a function pointer or a closure without captured variables.");
+    assert_eq!(
+        std::mem::size_of::<F>(),
+        0,
+        "The constructor function must be a zero-sized type (ZST). Consider using a function pointer or a closure without captured variables."
+    );
 
     #[cfg(feature = "server")]
     {

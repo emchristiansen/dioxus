@@ -1,7 +1,7 @@
 use std::{any::Any, rc::Rc};
 
 use crate::events::*;
-use dioxus_core::ElementId;
+use dioxus_vdom::ElementId;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "serialize")]
@@ -72,6 +72,7 @@ impl HtmlEvent {
 #[serde(untagged)]
 #[non_exhaustive]
 pub enum EventData {
+    BeforeInput(SerializedBeforeInputData),
     Cancel(SerializedCancelData),
     Mouse(SerializedMouseData),
     Clipboard(SerializedClipboardData),
@@ -91,13 +92,16 @@ pub enum EventData {
     Animation(SerializedAnimationData),
     Transition(SerializedTransitionData),
     Toggle(SerializedToggleData),
-    Image(SerializedImageData),
+    Load(SerializedLoadData),
     Mounted,
 }
 
 impl EventData {
     pub fn into_any(self) -> Rc<dyn Any> {
         match self {
+            EventData::BeforeInput(data) => {
+                Rc::new(PlatformEventData::new(Box::new(data))) as Rc<dyn Any>
+            }
             EventData::Cancel(data) => {
                 Rc::new(PlatformEventData::new(Box::new(data))) as Rc<dyn Any>
             }
@@ -151,9 +155,7 @@ impl EventData {
             EventData::Toggle(data) => {
                 Rc::new(PlatformEventData::new(Box::new(data))) as Rc<dyn Any>
             }
-            EventData::Image(data) => {
-                Rc::new(PlatformEventData::new(Box::new(data))) as Rc<dyn Any>
-            }
+            EventData::Load(data) => Rc::new(PlatformEventData::new(Box::new(data))) as Rc<dyn Any>,
             EventData::Mounted => {
                 Rc::new(PlatformEventData::new(Box::new(MountedData::new(())))) as Rc<dyn Any>
             }
@@ -162,9 +164,61 @@ impl EventData {
 }
 
 #[test]
+fn beforeinput_event_deserializes_from_interpreter_payload() {
+    let raw = r#"
+{
+    "element": 0,
+    "name": "beforeinput",
+    "bubbles": true,
+    "data": {
+        "input_type": "insertText",
+        "data": "x",
+        "is_composing": false,
+        "value": "hello"
+    }
+}
+    "#;
+
+    let event: HtmlEvent = serde_json::from_str(raw).unwrap();
+    assert_eq!(event.name, "beforeinput");
+    assert!(event.bubbles);
+    match event.data {
+        EventData::BeforeInput(data) => {
+            assert_eq!(data.input_type, "insertText");
+            assert_eq!(data.data.as_deref(), Some("x"));
+            assert!(!data.is_composing);
+            assert_eq!(data.value, "hello");
+        }
+        other => panic!("expected EventData::BeforeInput, got {other:?}"),
+    }
+}
+
+#[test]
+fn load_and_error_events_round_trip_with_empty_data() {
+    for name in ["load", "error"] {
+        let raw = serde_json::json!({
+            "element": 0,
+            "name": name,
+            "bubbles": false,
+            "data": {},
+        });
+
+        let event: HtmlEvent = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&event).unwrap(), raw);
+        assert!(matches!(&event.data, EventData::Load(_)));
+
+        let data = event.data.into_any();
+        let event_data = data.downcast_ref::<PlatformEventData>().unwrap();
+        let load_data = SerializedHtmlEventConverter.convert_load_data(event_data);
+        assert!(load_data.downcast::<SerializedLoadData>().is_some());
+        assert_eq!(serde_json::to_value(load_data).unwrap(), raw["data"]);
+    }
+}
+
+#[test]
 fn test_back_and_forth() {
     let data = HtmlEvent {
-        element: ElementId(0),
+        element: ElementId::from_raw(0),
         data: EventData::Mouse(SerializedMouseData::default()),
         name: "click".to_string(),
         bubbles: true,
@@ -208,6 +262,14 @@ impl HtmlEventConverter for SerializedHtmlEventConverter {
     fn convert_animation_data(&self, event: &PlatformEventData) -> AnimationData {
         event
             .downcast::<SerializedAnimationData>()
+            .cloned()
+            .unwrap()
+            .into()
+    }
+
+    fn convert_before_input_data(&self, event: &PlatformEventData) -> BeforeInputData {
+        event
+            .downcast::<SerializedBeforeInputData>()
             .cloned()
             .unwrap()
             .into()
@@ -261,9 +323,9 @@ impl HtmlEventConverter for SerializedHtmlEventConverter {
             .into()
     }
 
-    fn convert_image_data(&self, event: &PlatformEventData) -> ImageData {
+    fn convert_load_data(&self, event: &PlatformEventData) -> LoadData {
         event
-            .downcast::<SerializedImageData>()
+            .downcast::<SerializedLoadData>()
             .cloned()
             .unwrap()
             .into()

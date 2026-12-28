@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use crate::{interpreter_glue, LiveViewError, LiveViewSocket, LiveviewRouter};
+use crate::{LiveViewError, LiveViewSocket, LiveviewRouter, interpreter_glue};
 use axum::{
+    Router,
     extract::{
-        ws::{Message, WebSocket},
         WebSocketUpgrade,
+        ws::{Message, WebSocket},
     },
     response::Html,
     routing::*,
-    Router,
 };
 use futures_util::{SinkExt, StreamExt};
 
@@ -41,7 +41,7 @@ impl LiveviewRouter for Router {
     fn with_virtual_dom(
         self,
         route: &str,
-        app: impl Fn() -> dioxus_core::VirtualDom + Send + Sync + 'static,
+        app: impl Fn() -> dioxus_vdom::VirtualDom + Send + Sync + 'static,
     ) -> Self {
         let view = crate::LiveViewPool::new();
 

@@ -41,11 +41,11 @@ pub mod components {
 mod contexts {
     pub(crate) mod navigator;
     pub(crate) mod outlet;
-    pub use outlet::{use_outlet_context, OutletContext};
+    pub use outlet::{OutletContext, use_outlet_context};
     pub(crate) mod router;
     pub use navigator::*;
     pub(crate) use router::*;
-    pub use router::{root_router, GenericRouterContext, ParseRouteError, RouterContext};
+    pub use router::{GenericRouterContext, ParseRouteError, RouterContext, root_router};
 }
 
 mod router_cfg;
@@ -67,7 +67,7 @@ pub use hooks::router;
 
 #[cfg(feature = "html")]
 pub use crate::components::{GoBackButton, GoForwardButton, HistoryButtonProps, Link, LinkProps};
-pub use crate::components::{Outlet, Router, RouterProps};
+pub use crate::components::{OnInitialRouteResolved, Outlet, Router, RouterProps};
 pub use crate::contexts::*;
 pub use crate::hooks::*;
 pub use crate::navigation::*;
@@ -82,7 +82,7 @@ pub trait HasProps {
     type Props;
 }
 
-impl<P> HasProps for dioxus_core::Component<P> {
+impl<P> HasProps for dioxus_vdom::Component<P> {
     type Props = P;
 }
 

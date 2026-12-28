@@ -38,15 +38,21 @@ fn app() -> Element {
             test_mouse_down_div {}
             test_mouse_up_div {}
             test_mouse_scroll_div {}
+            test_scroll_does_not_bubble {}
             test_key_down_div {}
             test_key_up_div {}
             test_key_press_div {}
             test_focus_in_div {}
             test_focus_out_div {}
             test_form_input {}
+            test_input_serialization {}
             test_form_submit {}
             test_select_multiple_options {}
             test_unicode {}
+            test_before_input {}
+            test_before_input_composing {}
+            test_before_input_contenteditable {}
+            test_paste {}
         }
     }
 }
@@ -299,6 +305,33 @@ fn test_mouse_scroll_div() -> Element {
     }
 }
 
+fn test_scroll_does_not_bubble() -> Element {
+    utils::mock_event("scroll_child", r#"new Event("scroll", { bubbles: false })"#);
+
+    rsx! {
+        div {
+            id: "scroll_parent",
+            onscroll: move |_| -> () {
+                panic!("non-bubbling scroll event reached ancestor");
+            },
+            div {
+                id: "scroll_child",
+                width: "100px",
+                height: "20px",
+                overflow_y: "auto",
+                onscroll: move |event| {
+                    println!("{:?}", event.data);
+                    RECEIVED_EVENTS.with_mut(|x| *x += 1);
+                },
+                div {
+                    height: "100px",
+                    "Scrollable content"
+                }
+            }
+        }
+    }
+}
+
 fn test_key_down_div() -> Element {
     utils::mock_event(
         "key_down_div",
@@ -502,6 +535,62 @@ fn test_form_input() -> Element {
     }
 }
 
+fn test_input_serialization() -> Element {
+    use_hook(|| utils::EXPECTED_EVENTS.with_mut(|x| *x += 1));
+    let mut values = use_signal(Vec::new);
+
+    rsx! {
+        form {
+            id: "input-serialization",
+            oninput: move |event| values.write().push(event.value()),
+            onmounted: move |_| async move {
+                let (invalid, formdata, validity): (usize, [usize; 2], [bool; 2]) = document::eval(
+                    r#"
+                    const form = document.getElementById("input-serialization");
+                    const [text, checkbox] = form.elements;
+                    let invalid = 0;
+                    let formdata = 0;
+                    form.addEventListener("invalid", () => invalid++, true);
+                    form.addEventListener("formdata", () => formdata++);
+
+                    // Inspect the serialized form validity before conversion to FormData in Rust.
+                    const interpreter = window.interpreter;
+                    const send = interpreter.sendSerializedEvent;
+                    const validity = [];
+                    interpreter.sendSerializedEvent = function (body) {
+                        if (body.name === "input") validity.push(body.data.valid);
+                        return send.call(this, body);
+                    };
+                    try {
+                        text.value = "a";
+                        text.dispatchEvent(new InputEvent("input", { bubbles: true, data: "a" }));
+                        const first = formdata;
+                        checkbox.checked = true;
+                        checkbox.dispatchEvent(new Event("input", { bubbles: true }));
+                        return [invalid, [first, formdata - first], validity];
+                    } finally {
+                        interpreter.sendSerializedEvent = send;
+                    }
+                    "#,
+                )
+                .join()
+                .await
+                .unwrap();
+                assert_eq!(invalid, 0);
+                // Constructing FormData still fires a spurious formdata event. Allow zero
+                // if we remove that side effect, but catch duplicate serialization today.
+                assert!(formdata.iter().all(|&count| count <= 1), "{formdata:?}");
+                assert_eq!(validity, [false, true]);
+                assert_eq!(&*values.peek(), &["a", "true"]);
+                RECEIVED_EVENTS.with_mut(|x| *x += 1);
+            },
+            // A named control can shadow the form's matches method.
+            input { name: "matches" }
+            input { r#type: "checkbox", name: "agree", required: true }
+        }
+    }
+}
+
 fn test_form_submit() -> Element {
     let mut values = use_signal(Vec::new);
 
@@ -510,8 +599,13 @@ fn test_form_submit() -> Element {
         r#"new Event("submit", { bubbles: true, cancelable: true, composed: true })"#,
         r#"element.submit();"#,
     );
+    utils::mock_event(
+        "form-submitter",
+        r#"new Event("reset", { bubbles: true, cancelable: true })"#,
+    );
 
     let set_values = move |ev: FormEvent| {
+        assert_eq!(ev.get_first("closest").unwrap(), "shadowed");
         values.set(ev.values());
         values.with_mut(|x| {
             assert_eq!(x.iter().find(|f| f.0 == "username").unwrap().1, "goodbye");
@@ -525,7 +619,8 @@ fn test_form_submit() -> Element {
     rsx! {
         div {
             h1 { "Form" }
-            form { id: "form-submitter", onsubmit: set_values,
+            form { id: "form-submitter", onsubmit: set_values, onreset: set_values,
+                input { r#type: "hidden", name: "closest", value: "shadowed" }
                 input {
                     r#type: "text",
                     name: "username",
@@ -596,6 +691,121 @@ fn test_unicode() -> Element {
             oninput: move |event| {
                 println!("{:?}", event.data);
                 assert_eq!(event.data.value(), "🦀");
+                RECEIVED_EVENTS.with_mut(|x| *x += 1);
+            }
+        }
+    }
+}
+
+fn test_before_input() -> Element {
+    // Set the element's value *before* dispatching so the handler observes the
+    // pre-change value (semantically what `beforeinput` exposes).
+    utils::mock_event_with_extra(
+        "before_input",
+        r#"new InputEvent("beforeinput", {
+            inputType: 'insertText',
+            data: 'x',
+            bubbles: true,
+            cancelable: true,
+            isComposing: false,
+        })"#,
+        r#"
+            element.value = "hello";
+        "#,
+    );
+
+    rsx! {
+        input {
+            id: "before_input",
+            onbeforeinput: move |event| {
+                println!("{:?}", event.data);
+                assert_eq!(event.data.input_type(), InputType::InsertText);
+                assert_eq!(event.data.data().as_deref(), Some("x"));
+                assert!(!event.data.is_composing());
+                assert_eq!(event.data.value(), "hello");
+                RECEIVED_EVENTS.with_mut(|x| *x += 1);
+            }
+        }
+    }
+}
+
+fn test_before_input_composing() -> Element {
+    utils::mock_event(
+        "before_input_composing",
+        r#"new InputEvent("beforeinput", {
+            inputType: 'insertCompositionText',
+            data: 'あ',
+            bubbles: true,
+            cancelable: true,
+            isComposing: true,
+        })"#,
+    );
+
+    rsx! {
+        input {
+            id: "before_input_composing",
+            onbeforeinput: move |event| {
+                assert_eq!(event.data.input_type(), InputType::InsertCompositionText);
+                assert_eq!(event.data.data().as_deref(), Some("あ"));
+                assert!(event.data.is_composing());
+                RECEIVED_EVENTS.with_mut(|x| *x += 1);
+            }
+        }
+    }
+}
+
+fn test_before_input_contenteditable() -> Element {
+    // Contenteditable elements have no `value` property; the JS serializer should
+    // fall back to `textContent` so desktop matches the wasm renderer.
+    utils::mock_event_with_extra(
+        "before_input_contenteditable",
+        r#"new InputEvent("beforeinput", {
+            inputType: 'insertText',
+            data: 'z',
+            bubbles: true,
+            cancelable: true,
+            isComposing: false,
+        })"#,
+        r#"
+            element.textContent = "draft";
+        "#,
+    );
+
+    rsx! {
+        div {
+            id: "before_input_contenteditable",
+            contenteditable: "true",
+            onbeforeinput: move |event| {
+                assert_eq!(event.data.input_type(), InputType::InsertText);
+                assert_eq!(event.data.data().as_deref(), Some("z"));
+                assert_eq!(event.data.value(), "draft");
+                RECEIVED_EVENTS.with_mut(|x| *x += 1);
+            }
+        }
+    }
+}
+
+fn test_paste() -> Element {
+    utils::mock_event(
+        "paste",
+        r#"(() => {
+            let data = new DataTransfer();
+            data.setData("text/plain", "pasted text");
+            return new ClipboardEvent("paste", {
+                clipboardData: data,
+                bubbles: true,
+                cancelable: true,
+            });
+        })()"#,
+    );
+
+    rsx! {
+        input {
+            id: "paste",
+            onpaste: move |event| {
+                let pasted = event.data.data_transfer().get_as_text();
+                println!("pasted: {pasted:?}");
+                assert_eq!(pasted.as_deref(), Some("pasted text"));
                 RECEIVED_EVENTS.with_mut(|x| *x += 1);
             }
         }

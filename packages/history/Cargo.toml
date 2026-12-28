@@ -1,6 +1,6 @@
 [package]
 name = "dioxus-history"
-edition = "2021"
+edition = "2024"
 version = { workspace = true }
 authors = ["Jonathan Kelley"]
 description = "History provider for dioxus"
@@ -11,8 +11,11 @@ keywords = ["dom", "ui", "gui", "react"]
 
 
 [dependencies]
-dioxus-core = { workspace = true }
+dioxus-vdom = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-dioxus = { workspace = true, features = ["router"] }
+dioxus = { path = "../dioxus", features = ["router"] }
+
+[lints]
+workspace = true

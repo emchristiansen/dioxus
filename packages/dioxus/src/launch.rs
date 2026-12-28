@@ -1,7 +1,7 @@
 #![allow(clippy::new_without_default)]
 #![allow(unused)]
+use crate::core::{Element, LaunchConfig};
 use dioxus_config_macro::*;
-use dioxus_core::{Element, LaunchConfig};
 use std::any::Any;
 
 use crate::prelude::*;
@@ -112,7 +112,9 @@ impl LaunchBuilder {
         } else if cfg!(feature = "liveview") {
             KnownPlatform::Liveview
         } else {
-            panic!("No platform feature enabled. Please enable one of the following features: liveview, desktop, mobile, web, tui, fullstack to use the launch API.")
+            panic!(
+                "No platform feature enabled. Please enable one of the following features: liveview, desktop, mobile, web, tui, fullstack to use the launch API."
+            )
         };
 
         LaunchBuilder {
@@ -304,15 +306,20 @@ impl LaunchBuilder {
         {
             use dioxus_fullstack::{get_server_url, set_server_url};
 
+            #[cfg(not(target_arch = "wasm32"))]
+            dioxus_fullstack::install_default_crypto_provider();
+
             // Make sure to set the server_fn endpoint if the user specified the fullstack feature
             // We only set this on native targets
             #[cfg(any(feature = "desktop", feature = "mobile", feature = "native"))]
             if get_server_url().is_empty() {
                 let serverurl = format!(
-                    "http://{}:{}",
-                    std::env::var("DIOXUS_DEVSERVER_IP")
-                        .unwrap_or_else(|_| "127.0.0.1".to_string()),
-                    std::env::var("DIOXUS_DEVSERVER_PORT").unwrap_or_else(|_| "8080".to_string())
+                    "http://{}",
+                    dioxus_cli_config::devserver_raw_addr().unwrap_or_else(|| (
+                        [127, 0, 0, 1],
+                        8080
+                    )
+                        .into())
                 )
                 .leak();
 
@@ -365,9 +372,13 @@ impl LaunchBuilder {
 
         // If we're here, then we have no platform feature enabled and third-party-renderer is enabled
         if cfg!(feature = "third-party-renderer") {
-            panic!("No first party renderer feature enabled. It looks like you are trying to use a third party renderer. You will need to use the launch function from the third party renderer crate.");
+            panic!(
+                "No first party renderer feature enabled. It looks like you are trying to use a third party renderer. You will need to use the launch function from the third party renderer crate."
+            );
         }
 
-        panic!("No platform feature enabled. Please enable one of the following features: liveview, desktop, mobile, web, tui, fullstack to use the launch API.")
+        panic!(
+            "No platform feature enabled. Please enable one of the following features: liveview, desktop, mobile, web, tui, fullstack to use the launch API."
+        )
     }
 }

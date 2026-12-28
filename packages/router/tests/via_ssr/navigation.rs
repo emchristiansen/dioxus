@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use dioxus_core::NoOpMutations;
+use dioxus_vdom::NoOpMutations;
 use std::sync::atomic::AtomicUsize;
 
 // Regression test for <https://github.com/DioxusLabs/dioxus/issues/3235>
@@ -40,7 +40,9 @@ fn NavBar() -> Element {
         let navbars_created = NAVBARS_CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         println!("creating navbar #{navbars_created}");
         if navbars_created > 0 {
-            panic!("layouts should not be recreated when switching between two routes under the nav bar");
+            panic!(
+                "layouts should not be recreated when switching between two routes under the nav bar"
+            );
         }
     });
 

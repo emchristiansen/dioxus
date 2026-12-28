@@ -1,6 +1,6 @@
 [package]
 name = "wasm-used"
-edition = "2021"
+edition = "2024"
 version.workspace = true
 authors = ["Jonathan Kelley"]
 license = "MIT OR Apache-2.0"
@@ -13,3 +13,6 @@ keywords = ["wasm", "wasm-used", "wasm-split", "dioxus" ]
 walrus = { workspace = true, features = ["parallel"] }
 id-arena = { workspace = true }
 tracing = { workspace = true }
+
+[lints]
+workspace = true

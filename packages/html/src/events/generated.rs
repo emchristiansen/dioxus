@@ -14,6 +14,42 @@ macro_rules! with_html_event_groups {
                 ]]
                 Animation(AnimationData),
 
+                #[convert = convert_before_input_data]
+                #[events = [
+                    /// The `beforeinput` event fires before an editable element (an `<input>`,
+                    /// `<textarea>`, or any element with `contenteditable="true"`) is about to
+                    /// be modified. Unlike `oninput`, this event is cancellable — calling
+                    /// `event.prevent_default()` from the handler blocks the change.
+                    ///
+                    /// Use [`BeforeInputData::input_type`] to identify the kind of mutation
+                    /// (e.g. [`InputType::InsertText`], [`InputType::DeleteContentBackward`],
+                    /// [`InputType::InsertFromPaste`]) and [`BeforeInputData::data`] to read
+                    /// the text being inserted.
+                    ///
+                    /// ```rust
+                    /// use dioxus::prelude::*;
+                    ///
+                    /// fn App() -> Element {
+                    ///     rsx! {
+                    ///         input {
+                    ///             onbeforeinput: move |event| {
+                    ///                 // Block any attempt to insert a digit
+                    ///                 if event.data.input_type() == InputType::InsertText
+                    ///                     && event.data.data().is_some_and(|d| d.chars().any(|c| c.is_ascii_digit()))
+                    ///                 {
+                    ///                     event.prevent_default();
+                    ///                 }
+                    ///             }
+                    ///         }
+                    ///     }
+                    /// }
+                    /// ```
+                    ///
+                    /// See <https://developer.mozilla.org/en-US/docs/Web/API/Element/beforeinput_event>.
+                    onbeforeinput => beforeinput,
+                ]]
+                BeforeInput(BeforeInputData),
+
                 #[convert = convert_cancel_data]
                 #[events = [
                     oncancel => cancel,
@@ -105,13 +141,6 @@ macro_rules! with_html_event_groups {
                 ]]
                 Form(FormData),
 
-                #[convert = convert_image_data]
-                #[events = [
-                    onerror => error,
-                    onload => load,
-                ]]
-                Image(ImageData),
-
                 #[convert = convert_keyboard_data]
                 #[events = [
                     onkeydown => keydown,
@@ -119,6 +148,13 @@ macro_rules! with_html_event_groups {
                     onkeyup => keyup,
                 ]]
                 Keyboard(KeyboardData),
+
+                #[convert = convert_load_data]
+                #[events = [
+                    onerror => error,
+                    onload => load,
+                ]]
+                Load(LoadData),
 
                 #[convert = convert_media_data]
                 #[events = [
@@ -429,16 +465,14 @@ macro_rules! expand_html_event_listeners {
             )*
         }
     ) => {
-        $(
-            impl_event! {
-                $data;
+        dioxus_html_internal_macro::impl_event_extensions! {
+            $(
                 $(
-                    #[doc = concat!(stringify!($name))]
                     $( #[$attr] )*
-                    $name: concat!("on", stringify!($raw));
+                    $name => $raw => $data,
                 )*
-            }
-        )*
+            )*
+        }
     };
 }
 

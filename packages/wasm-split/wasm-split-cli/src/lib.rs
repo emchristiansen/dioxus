@@ -8,10 +8,10 @@ use std::{
     sync::{Arc, RwLock},
 };
 use walrus::{
-    ir::{self, dfs_in_order, Visitor},
     ConstExpr, DataKind, ElementItems, ElementKind, ExportId, ExportItem, FunctionBuilder,
     FunctionId, FunctionKind, GlobalKind, ImportId, ImportKind, Module, ModuleConfig, RefType,
     TableId, TypeId,
+    ir::{self, Visitor, dfs_in_order},
 };
 use wasmparser::{
     BinaryReader, Linking, LinkingSectionReader, Payload, RelocSectionReader, RelocationEntry,
@@ -516,9 +516,9 @@ impl<'a> Splitter<'a> {
                     if symbol.which_data_segment == 0 {
                         let data_id = out.data.iter().nth(symbol.which_data_segment).unwrap().id();
                         let data = out.data.get_mut(data_id);
-                        for i in symbol.segment_offset..symbol.segment_offset + symbol.symbol_size {
-                            data.value[i] = 0;
-                        }
+                        data.value
+                            [symbol.segment_offset..symbol.segment_offset + symbol.symbol_size]
+                            .fill(0);
                     }
                 }
             }
@@ -1336,7 +1336,9 @@ impl<'a> ModuleWithRelocations<'a> {
                 // Previously this was a hard error, but now we just ignore it. It used to mean that the user
                 let Some(res) = func_id else {
                     if !name.contains("__wbindgen_") {
-                        tracing::error!("Could not find function symbol {name:?} in module - was this built with LTO, --emit-relocs, and debug symbols? Ignoring.");
+                        tracing::error!(
+                            "Could not find function symbol {name:?} in module - was this built with LTO, --emit-relocs, and debug symbols? Ignoring."
+                        );
                     }
                     return Ok(None);
                 };

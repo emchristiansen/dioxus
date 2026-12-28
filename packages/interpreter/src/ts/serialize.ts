@@ -31,8 +31,12 @@ export function serializeEvent(
     extend(serializeKeyboardEvent(event));
   }
 
-  if (event instanceof InputEvent) {
-    extend(serializeInputEvent(event, target));
+  if (event instanceof InputEvent && event.type === "beforeinput") {
+    extend({
+      input_type: event.inputType,
+      is_composing: event.isComposing,
+      data: event.data,
+    });
   }
   if (event instanceof PointerEvent) {
     extend(serializePointerEvent(event));
@@ -57,7 +61,19 @@ export function serializeEvent(
     extend({});
   }
   if (event instanceof ClipboardEvent) {
-    extend({});
+    extend({
+      data_transfer: serializeDataTransfer(
+        event.clipboardData || new DataTransfer()
+      ),
+    });
+  }
+
+  if (
+    event.type === "select" ||
+    event.type === "selectstart" ||
+    event.type === "selectionchange"
+  ) {
+    extend(serializeSelectionEvent(event, target));
   }
 
   if (event instanceof CustomEvent) {
@@ -74,14 +90,9 @@ export function serializeEvent(
     extend(serializeTouchEvent(event));
   }
 
-  if (
-    event.type === "submit" ||
-    event.type === "reset" ||
-    event.type === "click" ||
-    event.type === "change" ||
-    event.type === "input"
-  ) {
-    extend(serializeInputEvent(event as InputEvent, target));
+  // Checkboxes and radios fire plain Event instances for "input".
+  if (event instanceof InputEvent || includesFormValues(event)) {
+    extend(serializeInputEvent(event, target));
   }
 
   // If there's any files, we need to serialize them
@@ -165,8 +176,18 @@ export function serializeIntersectionEventDetail(
   }
 }
 
+function includesFormValues(event: Event): boolean {
+  return (
+    event.type === "submit" ||
+    event.type === "reset" ||
+    event.type === "click" ||
+    event.type === "change" ||
+    event.type === "input"
+  );
+}
+
 function serializeInputEvent(
-  event: InputEvent,
+  event: Event,
   target: EventTarget
 ): SerializedEvent {
   let contents: SerializedEvent = {};
@@ -199,9 +220,16 @@ function serializeInputEvent(
     contents.value = retrieveSelectValue(event.target).join(",");
   }
 
-  // Ensure the serializer isn't quirky
+  // Contenteditable / generic targets: mirror the wasm renderer, which falls
+  // back to textContent for any HTMLElement that isn't a form control
+  // (see packages/web/src/events/before_input.rs WebBeforeInputData::value
+  // and packages/web/src/events/form.rs WebFormData::value).
   if (contents.value === undefined) {
-    contents.value = "";
+    if (event.target instanceof HTMLElement) {
+      contents.value = event.target.textContent ?? "";
+    } else {
+      contents.value = "";
+    }
   }
 
   return contents;
@@ -320,8 +348,9 @@ function serializeAnimationEvent(event: AnimationEvent): SerializedEvent {
   };
 }
 
-function serializeDragEvent(event: DragEvent): SerializedEvent {
-  let data_transfer = event.dataTransfer || new DataTransfer();
+// Serialize a `DataTransfer` (shared by drag-and-drop and clipboard events) into the shape
+// expected by the Rust `SerializedDataTransfer`.
+function serializeDataTransfer(data_transfer: DataTransfer): SerializedEvent {
   let items = [];
   let files = [];
   let effect_allowed = data_transfer.effectAllowed;
@@ -358,6 +387,15 @@ function serializeDragEvent(event: DragEvent): SerializedEvent {
   }
 
   return {
+    items,
+    files,
+    effect_allowed,
+    drop_effect,
+  };
+}
+
+function serializeDragEvent(event: DragEvent): SerializedEvent {
+  return {
     mouse: {
       alt_key: event.altKey,
       ctrl_key: event.ctrlKey,
@@ -365,12 +403,7 @@ function serializeDragEvent(event: DragEvent): SerializedEvent {
       shift_key: event.shiftKey,
       ...serializeMouseEvent(event),
     },
-    data_transfer: {
-      items,
-      files,
-      effect_allowed,
-      drop_effect,
-    },
+    data_transfer: serializeDataTransfer(event.dataTransfer || new DataTransfer()),
   };
 }
 
@@ -408,6 +441,38 @@ function serializeScrollEvent(event: Event): SerializedEvent {
   };
 }
 
+function serializeSelectionEvent(
+  event: Event,
+  target: EventTarget
+): SerializedEvent {
+  let selectionStart = null;
+  let selectionEnd = null;
+  let selectionDirection = null;
+
+  const textControl = textControlTarget(target) ?? textControlTarget(event.target);
+  if (textControl) {
+    selectionStart = textControl.selectionStart;
+    selectionEnd = textControl.selectionEnd;
+    selectionDirection = textControl.selectionDirection || "none";
+  }
+
+  return {
+    selection_start: selectionStart,
+    selection_end: selectionEnd,
+    selection_direction: selectionDirection,
+  };
+}
+
+function textControlTarget(
+  target: EventTarget | null
+): HTMLInputElement | HTMLTextAreaElement | null {
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    return target;
+  }
+
+  return null;
+}
+
 
 export type SerializedFormData = {
   valid?: boolean;
@@ -430,32 +495,17 @@ export type SerializedFileData = {
 };
 
 export function extractSerializedFormValues(event: Event, target: HTMLElement): SerializedFormData {
-  let contents: SerializedFormData = {
-    values: []
-  };
-
-  // If there's a form...
-  let form = target.closest("form");
-
-  // If the target is an input, and the event is input or change, we want to get the value without going through the form
-  if (form) {
-    if (
-      event.type === "input"
-      || event.type === "change"
-      || event.type === "submit"
-      || event.type === "reset"
-      || event.type === "click"
-    ) {
-      contents = retrieveFormValues(form);
-    }
-  }
-
-  return contents;
+  // On submit and reset the form itself can have a control named "closest".
+  const form = Element.prototype.closest.call(target, "form");
+  return form instanceof HTMLFormElement && includesFormValues(event)
+    ? retrieveFormValues(form)
+    : { values: [] };
 }
 
 // todo: maybe encode spaces or something?
 // We encode select multiple as a comma separated list which breaks... when there's commas in the values
 function retrieveFormValues(form: HTMLFormElement): SerializedFormData {
+  // Known side effect: constructing FormData also fires "formdata" outside submission.
   const formData = new FormData(form);
   const contents: SerializedFormObject[] = [];
 
@@ -474,7 +524,8 @@ function retrieveFormValues(form: HTMLFormElement): SerializedFormData {
   });
 
   return {
-    valid: form.checkValidity(),
+    // checkValidity() dispatches "invalid". A control named "matches" can shadow form.matches.
+    valid: Element.prototype.matches.call(form, ":valid"),
     values: contents
   };
 }
