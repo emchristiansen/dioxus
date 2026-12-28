@@ -1,12 +1,12 @@
-use std::rc::Rc;
+use std::{future::Future, pin::Pin, rc::Rc};
 
-use dioxus_core::ElementId;
 use dioxus_html::{
+    MountedError, MountedResult, PointerId, RenderedElementBacking,
     geometry::{PixelsRect, PixelsSize, PixelsVector2D},
-    MountedResult, RenderedElementBacking,
 };
+use dioxus_vdom::ElementId;
 
-use crate::{desktop_context::DesktopContext, query::QueryEngine, WeakDesktopContext};
+use crate::{WeakDesktopContext, desktop_context::DesktopContext, query::QueryEngine};
 
 #[derive(Clone)]
 /// A mounted element passed to onmounted events
@@ -21,6 +21,35 @@ impl DesktopElement {
         let webview = Rc::downgrade(&webview);
         Self { id, webview, query }
     }
+
+    fn query_pointer_capture(
+        &self,
+        method: &str,
+        pointer_id: PointerId,
+    ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+        let script = format!(
+            "return window.interpreter.{method}({}, {});",
+            self.id.raw(),
+            pointer_id.raw()
+        );
+        let Some(webview) = self.webview.upgrade() else {
+            return Box::pin(async {
+                Err(MountedError::OperationFailed(Box::new(
+                    DesktopQueryError::FailedToQuery,
+                )))
+            });
+        };
+        let query = self.query.new_query::<bool>(&script, webview).resolve();
+        Box::pin(async move {
+            match query.await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(MountedError::OperationFailed(Box::new(
+                    DesktopQueryError::FailedToQuery,
+                ))),
+                Err(err) => Err(MountedError::OperationFailed(Box::new(err))),
+            }
+        })
+    }
 }
 
 macro_rules! scripted_getter {
@@ -30,7 +59,7 @@ macro_rules! scripted_getter {
         ) -> std::pin::Pin<
             Box<dyn futures_util::Future<Output = dioxus_html::MountedResult<$output_type>>>,
         > {
-            let script = format!($script, id = self.id.0);
+            let script = format!($script, id = self.id.raw());
             let webview = self
                 .webview
                 .upgrade()
@@ -83,7 +112,7 @@ impl RenderedElementBacking for DesktopElement {
     ) -> std::pin::Pin<Box<dyn futures_util::Future<Output = dioxus_html::MountedResult<()>>>> {
         let script = format!(
             "return window.interpreter.scrollTo({}, {});",
-            self.id.0,
+            self.id.raw(),
             serde_json::to_string(&options).expect("Failed to serialize ScrollToOptions")
         );
         let webview = self
@@ -111,7 +140,7 @@ impl RenderedElementBacking for DesktopElement {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MountedResult<()>>>> {
         let script = format!(
             "return window.interpreter.scroll({}, {}, {}, {});",
-            self.id.0,
+            self.id.raw(),
             coordinates.x,
             coordinates.y,
             serde_json::to_string(&behavior).expect("Failed to serialize ScrollBehavior")
@@ -140,7 +169,8 @@ impl RenderedElementBacking for DesktopElement {
     ) -> std::pin::Pin<Box<dyn futures_util::Future<Output = dioxus_html::MountedResult<()>>>> {
         let script = format!(
             "return window.interpreter.setFocus({}, {});",
-            self.id.0, focus
+            self.id.raw(),
+            focus
         );
         let webview = self
             .webview
@@ -157,6 +187,44 @@ impl RenderedElementBacking for DesktopElement {
                 Err(err) => {
                     MountedResult::Err(dioxus_html::MountedError::OperationFailed(Box::new(err)))
                 }
+            }
+        })
+    }
+
+    fn set_pointer_capture(
+        &self,
+        pointer_id: PointerId,
+    ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+        self.query_pointer_capture("setPointerCapture", pointer_id)
+    }
+
+    fn release_pointer_capture(
+        &self,
+        pointer_id: PointerId,
+    ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+        self.query_pointer_capture("releasePointerCapture", pointer_id)
+    }
+
+    fn await_all_animations(&self) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+        let script = format!(
+            "return window.interpreter.awaitAllAnimations({});",
+            self.id.raw()
+        );
+        let Some(webview) = self.webview.upgrade() else {
+            return Box::pin(async {
+                Err(MountedError::OperationFailed(Box::new(
+                    DesktopQueryError::FailedToQuery,
+                )))
+            });
+        };
+        let query = self.query.new_query::<bool>(&script, webview).resolve();
+        Box::pin(async move {
+            match query.await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(MountedError::OperationFailed(Box::new(
+                    DesktopQueryError::FailedToQuery,
+                ))),
+                Err(err) => Err(MountedError::OperationFailed(Box::new(err))),
             }
         })
     }

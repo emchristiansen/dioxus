@@ -1,15 +1,15 @@
-use crate::{read::Readable, write_impls, ReadableRef, Signal};
-use crate::{read_impls, GlobalMemo, ReadableExt, WritableExt};
 use crate::{CopyValue, Writable};
+use crate::{GlobalMemo, ReadableExt, WritableExt, read_impls};
+use crate::{ReadableRef, Signal, read::Readable, write_impls};
 use std::{
     cell::RefCell,
     ops::Deref,
-    sync::{atomic::AtomicBool, Arc},
+    sync::{Arc, atomic::AtomicBool},
 };
 
-use dioxus_core::{
-    current_scope_id, spawn_isomorphic, IntoAttributeValue, IntoDynNode, ReactiveContext, ScopeId,
-    Subscribers,
+use dioxus_vdom::{
+    IntoAttributeValue, IntoDynNode, ReactiveContext, ScopeId, Subscribers, current_scope_id,
+    spawn_isomorphic,
 };
 use futures_util::StreamExt;
 use generational_box::{AnyStorage, BorrowResult, UnsyncStorage};
@@ -118,7 +118,7 @@ impl<T> Memo<T> {
     }
 
     /// Rerun the computation and update the value of the memo if the result has changed.
-    #[tracing::instrument(skip(self))]
+    #[tracing::instrument(skip(self), level = "trace")]
     fn recompute(&self)
     where
         T: PartialEq + 'static,
@@ -231,7 +231,7 @@ impl<T> IntoAttributeValue for Memo<T>
 where
     T: Clone + IntoAttributeValue + PartialEq + 'static,
 {
-    fn into_value(self) -> dioxus_core::AttributeValue {
+    fn into_value(self) -> dioxus_vdom::AttributeValue {
         self.with(|f| f.clone().into_value())
     }
 }
@@ -240,7 +240,7 @@ impl<T> IntoDynNode for Memo<T>
 where
     T: Clone + IntoDynNode + PartialEq + 'static,
 {
-    fn into_dyn_node(self) -> dioxus_core::DynamicNode {
+    fn into_dyn_node(self) -> dioxus_vdom::DynamicNode {
         self().into_dyn_node()
     }
 }

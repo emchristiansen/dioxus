@@ -1,6 +1,6 @@
 [package]
 name = "subsecond"
-edition = "2021"
+edition = "2024"
 version.workspace = true
 authors = ["Jonathan Kelley"]
 description = "A runtime hotpatching engine for Rust hot-reloading."
@@ -27,3 +27,6 @@ memmap2 = { workspace = true}
 
 [target.'cfg(target_os = "android")'.dependencies]
 memfd = { workspace = true}
+
+[lints]
+workspace = true

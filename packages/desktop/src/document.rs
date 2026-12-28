@@ -1,9 +1,9 @@
-use crate::{query::Query, DesktopContext, WeakDesktopContext};
-use dioxus_core::queue_effect;
+use crate::{DesktopContext, WeakDesktopContext, query::Query};
 use dioxus_document::{
-    create_element_in_head, Document, Eval, EvalError, Evaluator, LinkProps, MetaProps,
-    ScriptProps, StyleProps,
+    Document, Eval, EvalError, Evaluator, LinkProps, MetaProps, ScriptProps, StyleProps,
+    create_element_in_head,
 };
+use dioxus_vdom::queue_effect;
 
 use generational_box::{AnyStorage, GenerationalBox, UnsyncStorage};
 

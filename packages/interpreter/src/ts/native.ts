@@ -156,7 +156,7 @@ export class NativeInterpreter extends JSChannel_ {
 
     // make sure we pass the handler to the base interpreter
     const handler: EventListener = (event) =>
-      this.handleEvent(event, event.type, true);
+      this.handleEvent(event, event.type, event.bubbles);
 
     super.initialize(root, handler);
   }
@@ -252,6 +252,45 @@ export class NativeInterpreter extends JSChannel_ {
     }
   }
 
+  setPointerCapture(id: NodeId, pointerId: number): boolean {
+    const node = this.nodes[id];
+    if (!(node instanceof Element)) {
+      return false;
+    }
+    try {
+      node.setPointerCapture(pointerId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  releasePointerCapture(id: NodeId, pointerId: number): boolean {
+    const node = this.nodes[id];
+    if (!(node instanceof Element)) {
+      return false;
+    }
+    try {
+      node.releasePointerCapture(pointerId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async awaitAllAnimations(id: NodeId): Promise<boolean> {
+    const node = this.nodes[id];
+    if (!(node instanceof Element)) {
+      return false;
+    }
+    if (typeof node.getAnimations === "function") {
+      await Promise.allSettled(
+        node.getAnimations().map((animation) => animation.finished)
+      );
+    }
+    return true;
+  }
+
   // Windows drag-n-drop fix code. Called by wry drag-n-drop handler over the event loop.
   handleWindowsDragDrop() {
     // @ts-ignore
@@ -325,31 +364,6 @@ export class NativeInterpreter extends JSChannel_ {
     }
   }
 
-  // ignore the fact the base interpreter uses ptr + len but we use array...
-  // @ts-ignore
-  loadChild(array: number[]) {
-    // iterate through each number and get that child
-    let node = this.stack[this.stack.length - 1];
-
-    for (let i = 0; i < array.length; i++) {
-      let end = array[i];
-      for (node = node.firstChild; end > 0; end--) {
-        node = node.nextSibling;
-      }
-    }
-
-    return node;
-  }
-
-  appendChildren(id: NodeId, many: number) {
-    const root = this.nodes[id];
-    const els = this.stack.splice(this.stack.length - many);
-
-    for (let k = 0; k < many; k++) {
-      root.appendChild(els[k]);
-    }
-  }
-
   handleEvent(event: Event, name: string, bubbles: boolean) {
     const target = event.target!;
     const element = getTargetId(target)!;
@@ -415,7 +429,7 @@ export class NativeInterpreter extends JSChannel_ {
     }
 
     // If the target is an anchor tag, we want to intercept the click too, to prevent the browser from navigating
-    let a_element = target.closest("a");
+    const a_element = Element.prototype.closest.call(target, "a");
     if (a_element) {
       event.preventDefault();
 

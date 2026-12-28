@@ -1,7 +1,7 @@
 [package]
 name = "dioxus-stores"
 version = { workspace = true }
-edition = "2021"
+edition = "2024"
 repository = "https://github.com/DioxusLabs/dioxus/"
 homepage = "https://dioxuslabs.com/docs/0.5/guide/en/getting_started/fullstack.html"
 keywords = ["dom", "ui", "gui", "react", "liveview"]
@@ -10,13 +10,16 @@ license = "MIT OR Apache-2.0"
 description = "Server function macros for Dioxus"
 
 [dependencies]
-dioxus-core = { workspace = true }
+dioxus-vdom = { workspace = true }
 dioxus-signals = { workspace = true }
 dioxus-stores-macro = { workspace = true, optional = true }
 generational-box.workspace = true
 
 [dev-dependencies]
-dioxus = { workspace = true }
+dioxus = { path = "../dioxus" }
+dioxus-core = { path = "../core" }
+trybuild = { workspace = true }
+dioxus-stores-visibility-helper = { path = "tests/visibility-helper" }
 
 [features]
 default = ["macro"]
@@ -25,3 +28,6 @@ large-path = []
 
 [package.metadata.docs.rs]
 cargo-args = ["-Zunstable-options", "-Zrustdoc-scrape-examples"]
+
+[lints]
+workspace = true

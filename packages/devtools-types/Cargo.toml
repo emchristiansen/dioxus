@@ -1,6 +1,6 @@
 [package]
 name = "dioxus-devtools-types"
-edition = "2021"
+edition = "2024"
 version.workspace = true
 authors = ["Jonathan Kelley", "Evan Almloff"]
 license = "MIT OR Apache-2.0"
@@ -11,5 +11,8 @@ keywords = ["dom", "ui", "gui", "react", ]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
-dioxus-core = { workspace = true, features = ["serialize"] }
+dioxus-vdom = { workspace = true, features = ["serialize"] }
 subsecond-types = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-use dioxus_core::{use_hook, VNode};
+use dioxus_vdom::{VNode, use_hook};
 
 use crate::document;
 

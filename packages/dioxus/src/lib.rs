@@ -10,6 +10,7 @@
 //! - `hooks`: (default) re-exports `dioxus-hooks`
 //! - `hot-reload`: (default) enables hot rsx reloading in all renderers that support it
 //! - `router`: exports the [router](https://dioxuslabs.com/learn/0.7/essentials/router/) and enables any router features for the current platform
+//! - `timers`: exports [`dioxus-timers`](dioxus_timers): `use_interval`, `use_timeout`, `use_debounce` and `sleep`
 //! - `third-party-renderer`: Just disables warnings about no active platform when no renderers are enabled
 //! - `logger`: Enable the default tracing subscriber for Dioxus apps
 //!
@@ -25,15 +26,15 @@
 #![doc(html_favicon_url = "https://avatars.githubusercontent.com/u/79236386")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-pub use dioxus_core;
+pub use dioxus_core::dioxus_vdom;
 #[doc(inline)]
-pub use dioxus_core::{CapturedError, Ok, Result};
+pub use dioxus_core::dioxus_vdom::{CapturedError, Ok, Result};
 
 #[cfg(feature = "launch")]
 #[cfg_attr(docsrs, doc(cfg(feature = "launch")))]
 mod launch;
 
-pub use dioxus_core as core;
+pub use dioxus_core::core;
 
 #[cfg(feature = "launch")]
 #[cfg_attr(docsrs, doc(cfg(feature = "launch")))]
@@ -41,25 +42,25 @@ pub use crate::launch::*;
 
 #[cfg(feature = "hooks")]
 #[cfg_attr(docsrs, doc(cfg(feature = "hooks")))]
-pub use dioxus_hooks as hooks;
+pub use dioxus_core::hooks;
 
 #[cfg(feature = "signals")]
 #[cfg_attr(docsrs, doc(cfg(feature = "signals")))]
-pub use dioxus_signals as signals;
+pub use dioxus_core::signals;
 
 #[cfg(feature = "signals")]
 #[cfg_attr(docsrs, doc(cfg(feature = "signals")))]
-pub use dioxus_stores as stores;
+pub use dioxus_core::stores;
 
 pub mod events {
     #[cfg(feature = "html")]
     #[cfg_attr(docsrs, doc(cfg(feature = "html")))]
-    pub use dioxus_html::events::*;
+    pub use dioxus_core::html::events::*;
 }
 
 #[cfg(feature = "document")]
 #[cfg_attr(docsrs, doc(cfg(feature = "document")))]
-pub use dioxus_document as document;
+pub use dioxus_core::document;
 
 #[cfg(feature = "document")]
 #[cfg_attr(docsrs, doc(cfg(feature = "document")))]
@@ -67,11 +68,11 @@ pub use dioxus_history as history;
 
 #[cfg(feature = "html")]
 #[cfg_attr(docsrs, doc(cfg(feature = "html")))]
-pub use dioxus_html as html;
+pub use dioxus_core::html;
 
 #[cfg(feature = "macro")]
 #[cfg_attr(docsrs, doc(cfg(feature = "macro")))]
-pub use dioxus_core_macro as core_macro;
+pub use dioxus_core::core_macro;
 
 #[cfg(feature = "logger")]
 #[cfg_attr(docsrs, doc(cfg(feature = "logger")))]
@@ -100,6 +101,10 @@ pub use dioxus_web as web;
 #[cfg_attr(docsrs, doc(cfg(feature = "router")))]
 pub use dioxus_router as router;
 
+#[cfg(feature = "timers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "timers")))]
+pub use dioxus_timers as timers;
+
 #[cfg(feature = "fullstack")]
 #[cfg_attr(docsrs, doc(cfg(feature = "fullstack")))]
 pub use dioxus_fullstack as fullstack;
@@ -122,17 +127,17 @@ pub use dioxus_liveview as liveview;
 
 #[cfg(feature = "ssr")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ssr")))]
-pub use dioxus_ssr as ssr;
+pub use dioxus_core::ssr;
 
 #[cfg(feature = "warnings")]
 #[cfg_attr(docsrs, doc(cfg(feature = "warnings")))]
 pub use warnings;
 
-pub use dioxus_config_macros as config_macros;
+pub use dioxus_core::config_macros;
 
 #[cfg(feature = "wasm-split")]
 #[cfg_attr(docsrs, doc(cfg(feature = "wasm-split")))]
-pub use wasm_splitter as wasm_split;
+pub use dioxus_core::wasm_split;
 
 pub use subsecond;
 
@@ -142,80 +147,44 @@ pub use subsecond;
 pub use dioxus_asset_resolver as asset_resolver;
 
 pub mod prelude {
-    #[cfg(feature = "document")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "document")))]
-    #[doc(inline)]
-    pub use dioxus_document::{self as document, Meta, Stylesheet, Title};
+    pub use dioxus_core::prelude::*;
 
     #[cfg(feature = "document")]
     #[cfg_attr(docsrs, doc(cfg(feature = "document")))]
     #[doc(inline)]
-    pub use dioxus_history::{history, History};
+    pub use dioxus_history::{History, history};
 
     #[cfg(feature = "launch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "launch")))]
     #[doc(inline)]
     pub use crate::launch::*;
 
-    #[cfg(feature = "hooks")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "hooks")))]
-    #[doc(inline)]
-    pub use crate::hooks::*;
-
-    #[cfg(feature = "signals")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "signals")))]
-    #[doc(inline)]
-    pub use dioxus_signals::{self, *};
-
-    #[cfg(feature = "signals")]
-    pub use dioxus_stores::{self, store, use_store, GlobalStore, ReadStore, Store, WriteStore};
-
-    #[cfg(feature = "macro")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "macro")))]
-    #[allow(deprecated)]
-    #[doc(inline)]
-    pub use dioxus_core_macro::{component, rsx, Props};
-
     #[cfg(feature = "launch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "launch")))]
     pub use dioxus_config_macro::*;
 
-    #[cfg(feature = "html")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "html")))]
-    pub use dioxus_html as dioxus_elements;
-
-    #[cfg(feature = "html")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "html")))]
+    #[cfg(feature = "desktop")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "desktop")))]
     #[doc(inline)]
-    pub use dioxus_elements::{Code, Key, Location, Modifiers};
-
-    #[cfg(feature = "html")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "html")))]
-    #[doc(no_inline)]
-    pub use dioxus_elements::{
-        events::*, extensions::*, global_attributes, keyboard_types, svg_attributes, traits::*,
-        GlobalAttributesExtension, SvgAttributesExtension,
-    };
+    pub use dioxus_desktop::{Window, WindowConfig, WindowProps};
 
     #[cfg(feature = "devtools")]
     #[cfg_attr(docsrs, doc(cfg(feature = "devtools")))]
     pub use dioxus_devtools;
 
-    pub use dioxus_core;
-
     #[cfg(feature = "fullstack")]
     #[cfg_attr(docsrs, doc(cfg(feature = "fullstack")))]
     #[doc(inline)]
     pub use dioxus_fullstack::{
-        self as dioxus_fullstack, delete, get, patch, post, put, server, use_loader,
-        use_server_cached, use_server_future, HttpError, OrHttpError, ServerFnError,
-        ServerFnResult, StatusCode,
+        self as dioxus_fullstack, HttpError, OrHttpError, ServerFnError, ServerFnResult,
+        StatusCode, delete, get, patch, post, put, server, use_loader, use_server_cached,
+        use_server_future,
     };
 
     #[cfg(feature = "server")]
     #[cfg_attr(docsrs, doc(cfg(feature = "server")))]
     #[doc(inline)]
-    pub use dioxus_server::{self, serve, DioxusRouterExt, ServeConfig, ServerFunction};
+    pub use dioxus_server::{self, DioxusRouterExt, ServeConfig, ServerFunction, serve};
 
     #[cfg(feature = "router")]
     #[cfg_attr(docsrs, doc(cfg(feature = "router")))]
@@ -225,26 +194,14 @@ pub mod prelude {
     #[cfg_attr(docsrs, doc(cfg(feature = "router")))]
     #[doc(inline)]
     pub use dioxus_router::{
-        hooks::*, navigator, use_navigator, GoBackButton, GoForwardButton, Link, NavigationTarget,
-        Outlet, Routable, Router,
+        GoBackButton, GoForwardButton, Link, NavigationTarget, Outlet, Routable, Router, hooks::*,
+        navigator, use_navigator,
     };
 
     #[cfg(feature = "asset")]
     #[cfg_attr(docsrs, doc(cfg(feature = "asset")))]
     #[doc(inline)]
     pub use manganis::{self, *};
-
-    #[cfg(feature = "wasm-split")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "wasm-split")))]
-    pub use wasm_splitter as wasm_split;
-
-    #[doc(inline)]
-    pub use dioxus_core::{
-        consume_context, provide_context, spawn, suspend, try_consume_context, use_drop, use_hook,
-        AnyhowContext, Attribute, Callback, Component, Element, ErrorBoundary, ErrorContext, Event,
-        EventHandler, Fragment, HasAttributes, IntoDynNode, RenderError, Result, ScopeId,
-        SuspenseBoundary, SuspenseContext, VNode, VirtualDom,
-    };
 
     #[cfg(feature = "logger")]
     pub use dioxus_logger::tracing::{debug, error, info, trace, warn};

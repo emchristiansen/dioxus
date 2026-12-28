@@ -4,8 +4,8 @@ use std::{
     ops::{Deref, Index},
 };
 
-use crate::{ext_methods, MappedSignal, ReadSignal};
-use dioxus_core::Subscribers;
+use crate::{MappedSignal, ReadSignal, ext_methods};
+use dioxus_vdom::Subscribers;
 use generational_box::{AnyStorage, UnsyncStorage};
 
 /// A reference to a value that can be read from.

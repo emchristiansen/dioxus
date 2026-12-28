@@ -9,13 +9,11 @@ on:
   push:
     branches:
       - main
-      - v0.7
 
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
-      - v0.7
 
 # workflow_dispatch:
 concurrency:
@@ -27,16 +25,20 @@ env:
   CARGO_INCREMENTAL: 0 # todo(jon): cargo-cache wipes incremental artifacts, but we eventually want to cache them
   # CARGO_PROFILE_DEV_PACKAGE_STAR_STRIP: debuginfo # strip debug info from deps to shrink cache
   RUST_BACKTRACE: 1
-  rust_nightly: nightly-2025-10-05
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Path gate — determines whether Rust jobs should run
+  # Path gate + shared Rust toolchain config — every Rust job consumes the
+  # `rust_stable` / `rust_nightly` outputs from here so we have a single source
+  # of truth that also works inside `strategy.matrix` (where `env.*` is not
+  # available, but `needs.*.outputs` is).
   # ---------------------------------------------------------------------------
-  check-paths:
+  rust:
     runs-on: warp-ubuntu-latest-x64-4x
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      rust_stable: ${{ steps.toolchains.outputs.rust_stable }}
+      rust_nightly: ${{ steps.toolchains.outputs.rust_nightly }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v3
@@ -52,6 +54,10 @@ jobs:
               - 'lib.rs'
               - 'Cargo.toml'
               - 'Makefile.toml'
+      - id: toolchains
+        run: |
+          echo "rust_stable=1.96.1" >> "$GITHUB_OUTPUT"
+          echo "rust_nightly=nightly-2026-05-01" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
   # Language linting — runs on every push
@@ -87,8 +93,8 @@ jobs:
   # Rust jobs — only run when relevant paths change
   # ---------------------------------------------------------------------------
   lint:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Lint | Clippy, fmt, schema, msrv"
     runs-on: warp-ubuntu-latest-x64-4x
     steps:
@@ -97,30 +103,26 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
-      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
           components: rustfmt, clippy
       - uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-msrv
-        run: cargo binstall cargo-msrv -y --force
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+        run: cargo binstall cargo-msrv -y --force --locked
+      - uses: ./.github/actions/rust-cache
       - name: Rustfmt
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --examples --tests --all-features --all-targets -- -D warnings
       - name: Check schema
-        run: cargo run -p dioxus-cli -- config schema --out packages/cli/schema.json
+        run: cargo run -p dioxus-cli -- config schema --out packages/dx/schema.json
       - name: Verify schema is up to date
         run: |
-          if ! git diff --exit-code packages/cli/schema.json; then
-            echo "::error::Schema is out of date. Run 'dx config schema --out packages/cli/schema.json' and commit the changes."
+          if ! git diff --exit-code packages/dx/schema.json; then
+            echo "::error::Schema is out of date. Run 'dx config schema --out packages/dx/schema.json' and commit the changes."
             exit 1
           fi
       - name: Verify MSRV
@@ -130,8 +132,8 @@ jobs:
         run: cargo msrv --output-format json find -- cargo check
 
   docs:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Docs | Build"
     runs-on: warp-ubuntu-latest-x64-4x
     steps:
@@ -140,18 +142,13 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
-      - name: Install Rust ${{ env.rust_nightly }}
+      - name: Install Rust ${{ needs.rust.outputs.rust_nightly }}
         uses: dtolnay/rust-toolchain@nightly
         with:
-          toolchain: ${{ env.rust_nightly }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+          toolchain: ${{ needs.rust.outputs.rust_nightly }}
+      - uses: ./.github/actions/rust-cache
       - name: "doc --lib --all-features"
         run: |
           cargo doc --workspace --no-deps --all-features --document-private-items
@@ -159,8 +156,8 @@ jobs:
           RUSTDOCFLAGS: -Dwarnings --document-private-items
 
   test-docs:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Docs | Test"
     runs-on: warp-ubuntu-latest-x64-4x
     steps:
@@ -169,25 +166,20 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
-      - name: Install Rust ${{ env.rust_nightly }}
+      - name: Install Rust ${{ needs.rust.outputs.rust_nightly }}
         uses: dtolnay/rust-toolchain@nightly
         with:
-          toolchain: ${{ env.rust_nightly }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+          toolchain: ${{ needs.rust.outputs.rust_nightly }}
+      - uses: ./.github/actions/rust-cache
       - name: "doc --lib --all-features"
         run: |
           cargo test --doc --workspace --all-features
 
   bundle-linux-smoke:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Bundle | Linux"
     runs-on: warp-ubuntu-latest-x64-4x
     timeout-minutes: 45
@@ -199,15 +191,12 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev patchelf desktop-file-utils librsvg2-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev patchelf desktop-file-utils librsvg2-dev
           version: 1.2
-      - uses: dtolnay/rust-toolchain@1.88.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@master
         with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
+      - uses: ./.github/actions/rust-cache
       - name: Bundle hotdog as Linux packages
         working-directory: ./examples/01-app-demos/hotdog
         run: cargo run --manifest-path ../../../Cargo.toml -p dioxus-cli -- bundle --platform desktop --package-types appimage --package-types deb --package-types rpm
@@ -220,7 +209,7 @@ jobs:
           test -n "$(find target -name '*.deb' -print -quit)"
           test -n "$(find target -name '*.rpm' -print -quit)"
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: failure()
         with:
           name: hotdog-linux-bundles
           path: |
@@ -228,22 +217,20 @@ jobs:
             target/**/*.deb
             target/**/*.rpm
           if-no-files-found: ignore
+          retention-days: 7
 
   bundle-macos-smoke:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Bundle | macOS"
     runs-on: warp-macos-latest-arm64-6x
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.88.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@master
         with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
+      - uses: ./.github/actions/rust-cache
       - name: Bundle hotdog as macOS packages
         working-directory: ./examples/01-app-demos/hotdog
         run: cargo run --manifest-path ../../../Cargo.toml -p dioxus-cli -- bundle --platform desktop --package-types macos --package-types dmg
@@ -254,17 +241,18 @@ jobs:
           test -n "$(find target -type d -name '*.app' -print -quit)"
           test -n "$(find target -type f -name '*.dmg' -print -quit)"
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: failure()
         with:
           name: hotdog-macos-bundles
           path: |
             target/**/*.app
             target/**/*.dmg
           if-no-files-found: ignore
+          retention-days: 7
 
   windows-bundle-smoke:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Bundle | Windows"
     runs-on: warp-windows-2025-x64-8x
     timeout-minutes: 45
@@ -275,15 +263,13 @@ jobs:
       - name: Copy Repo to Dev Drive
         run: Copy-Item -Path "${{ github.workspace }}" -Destination "$env:DIOXUS_WORKSPACE" -Recurse
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: "windows-bundle-${{ runner.os }}"
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
           workspaces: ${{ env.DIOXUS_WORKSPACE }}
       - name: Bundle hotdog as Windows packages
         working-directory: ${{ env.DIOXUS_WORKSPACE }}/examples/01-app-demos/hotdog
@@ -311,17 +297,18 @@ jobs:
       #   run: |
       #     Get-ChildItem -Path "$env:DIOXUS_WORKSPACE\target" -Recurse -Include "*.pdb","*.exe","*.dll" | Remove-Item -Force
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: failure()
         with:
           name: hotdog-windows-bundles-smoke
           path: |
             ${{ env.DIOXUS_WORKSPACE }}/target/**/*.msi
             ${{ env.DIOXUS_WORKSPACE }}/target/**/*-setup.exe
           if-no-files-found: ignore
+          retention-days: 7
 
   windows:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Playwright | Windows"
     runs-on: warp-windows-2025-x64-8x
     timeout-minutes: 60
@@ -335,22 +322,18 @@ jobs:
         with:
           node-version: 24
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.88.0
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
           workspaces: ${{ env.DIOXUS_WORKSPACE }}
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Playwright
         working-directory: ${{ env.DIOXUS_WORKSPACE }}/packages/playwright-tests
         env:
           CARGO_INCREMENTAL: 1
-          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
         run: |
           npm ci
           npm install -D @playwright/test
@@ -362,27 +345,26 @@ jobs:
       #   run: |
       #     Get-ChildItem -Path "$env:DIOXUS_WORKSPACE\target" -Recurse -Include "*.pdb","*.exe","*.dll" | Remove-Item -Force
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: failure()
         with:
           name: playwright-report-windows
           path: ${{ env.DIOXUS_WORKSPACE }}/packages/playwright-tests/playwright-report/
-          retention-days: 30
+          retention-days: 7
 
 
   playwright:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Playwright | ${{ matrix.name }}"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    env:
-      # The hot-patch harnesses are standalone workspaces resolved fresh; keep them on the 1.88 toolchain
-      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
     strategy:
       matrix:
         include:
-          - { os: warp-ubuntu-latest-x64-8x, name: "Linux (stable)", toolchain: "1.88.0" }
-          - { os: warp-ubuntu-latest-x64-8x, name: "Linux (beta)", toolchain: beta }
+          - { os: warp-ubuntu-latest-x64-8x, name: "Linux (stable)", toolchain: "${{ needs.rust.outputs.rust_stable }}", targets: "x86_64-unknown-linux-gnu,wasm32-unknown-unknown" }
+          - { os: warp-ubuntu-latest-x64-8x, name: "Linux (beta)", toolchain: beta, targets: "x86_64-unknown-linux-gnu,wasm32-unknown-unknown" }
+          - { os: warp-macos-latest-arm64-6x, name: "macOS (stable)", toolchain: "${{ needs.rust.outputs.rust_stable }}", targets: "aarch64-apple-darwin,wasm32-unknown-unknown" }
+          # - { os: warp-macos-latest-arm64-6x, name: "macOS (beta)", toolchain: beta, targets: "aarch64-apple-darwin,wasm32-unknown-unknown" }
     steps:
       # Do our best to cache the toolchain and node install steps
       - uses: actions/checkout@v5
@@ -404,14 +386,10 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.toolchain }}
-          targets: x86_64-unknown-linux-gnu,wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+          targets: ${{ matrix.targets }}
+      - uses: ./.github/actions/rust-cache
         with:
           key: "playwright-${{ matrix.toolchain }}-${{ runner.os }}"
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Wipe dx cache
         if: runner.os == 'Linux'
         run: |
@@ -427,17 +405,17 @@ jobs:
           npx playwright install
           npx playwright test
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: failure()
         with:
           name: playwright-report-${{ matrix.toolchain }}-${{ runner.os }}
           path: ./packages/playwright-tests/playwright-report/
-          retention-days: 30
+          retention-days: 7
 
 
 
   test:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Test | Linux"
     runs-on: warp-ubuntu-latest-x64-8x
     steps:
@@ -448,23 +426,19 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/rust-cache
       - uses: browser-actions/setup-firefox@latest
       - run: cargo test --lib --bins --tests --examples --workspace --exclude dioxus-desktop
 
   release-test:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Test | Linux (Release)"
     runs-on: warp-ubuntu-latest-x64-8x
     steps:
@@ -475,24 +449,20 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/rust-cache
       - uses: browser-actions/setup-firefox@latest
       - run: cargo test --lib --bins --tests --examples --workspace --exclude dioxus-desktop --profile release-unoptimized
 
   matrix_test:
-    needs: check-paths
+    needs: rust
     runs-on: ${{ matrix.platform.os }}
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Cross | ${{ matrix.platform.target }}"
     env:
       RUST_CARGO_COMMAND: ${{ matrix.platform.cross == true && 'cross' || 'cargo' }}
@@ -502,7 +472,7 @@ jobs:
           - {
               target: aarch64-apple-darwin,
               os: warp-macos-latest-arm64-6x,
-              toolchain: "1.88.0",
+              toolchain: "${{ needs.rust.outputs.rust_stable }}",
               cross: false,
               command: "test",
               args: "--all --tests",
@@ -511,7 +481,7 @@ jobs:
           - {
               target: aarch64-apple-ios,
               os: warp-macos-latest-arm64-6x,
-              toolchain: "1.88.0",
+              toolchain: "${{ needs.rust.outputs.rust_stable }}",
               cross: false,
               command: "build",
               args: "--package dioxus-desktop",
@@ -520,7 +490,7 @@ jobs:
           - {
               target: aarch64-unknown-linux-gnu,
               os: warp-ubuntu-latest-arm64-4x,
-              toolchain: "1.88.0",
+              toolchain: "${{ needs.rust.outputs.rust_stable }}",
               cross: false,
               command: "build",
               args: "--all --tests",
@@ -529,22 +499,12 @@ jobs:
           - {
               target: aarch64-linux-android,
               os: warp-ubuntu-latest-x64-4x,
-              toolchain: "1.88.0",
+              toolchain: "${{ needs.rust.outputs.rust_stable }}",
               cross: true,
               command: "build",
               args: "--package dioxus-desktop",
               platform: "android",
             }
-          # commented out because it's having issues with space on the device, but we already test it above
-          # - {
-          #     target: x86_64-unknown-linux-gnu,
-          #     os: ubuntu-24.04,
-          #     toolchain: "1.88.0",
-          #     cross: false,
-          #     command: "build",
-          #     args: "--all --tests",
-          #     platform: "desktop",
-          #   }
 
     steps:
       - uses: actions/checkout@v5
@@ -558,14 +518,14 @@ jobs:
       - uses: awalsh128/cache-apt-pkgs-action@latest
         if: ${{ runner.os == 'Linux' && matrix.platform.target != 'aarch64-unknown-linux-gnu' }}
         with:
-          packages: pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
-          version: ${{ matrix.platform.target }}-${{ matrix.platform.os }}-2 # disambiguate since we're in a matrix and this caching action doesn't factor in these variables
+          packages: pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
+          version: 1.2-${{ matrix.platform.target }}-${{ matrix.platform.os }} # disambiguate since we're in a matrix and this caching action doesn't factor in these variables
 
       - name: Install Linux desktop dependencies for ARM
         if: ${{ matrix.platform.target == 'aarch64-unknown-linux-gnu' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          sudo apt-get install -y pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
 
       - name: Verify GLib pkg-config metadata on ARM Linux
         if: ${{ matrix.platform.target == 'aarch64-unknown-linux-gnu' }}
@@ -592,13 +552,9 @@ jobs:
         if: ${{ matrix.platform.cross == true }}
         uses: taiki-e/install-action@cross
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: "matrix-${{ matrix.platform.target }}"
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
-          # save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: test
         run: |
@@ -608,8 +564,8 @@ jobs:
   # Catches issues like https://github.com/DioxusLabs/dioxus/issues/5433 where
   # the code uses APIs not available in the declared minimum version.
   min-deps:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Check | Minimum dependency versions"
     runs-on: warp-ubuntu-latest-x64-4x
     steps:
@@ -618,27 +574,23 @@ jobs:
         run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libxdo-dev libglib2.0-dev
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libudev-dev libayatana-appindicator3-dev libglib2.0-dev
           version: 1.2
       - uses: dtolnay/rust-toolchain@nightly
         with:
-          toolchain: ${{ env.rust_nightly }}
-      - uses: dtolnay/rust-toolchain@1.88.0
-      - uses: Swatinem/rust-cache@v2
+          toolchain: ${{ needs.rust.outputs.rust_nightly }}
+      - uses: dtolnay/rust-toolchain@master
         with:
-          cache-all-crates: "true"
-          cache-workspace-crates: "true"
-          cache-provider: "warpbuild"
+          toolchain: ${{ needs.rust.outputs.rust_stable }}
+      - uses: ./.github/actions/rust-cache
       - name: Generate minimal-version lockfile
-        env:
-          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
-        run: cargo +${{ env.rust_nightly }} update -Zdirect-minimal-versions
+        run: cargo +${{ needs.rust.outputs.rust_nightly }} update -Zdirect-minimal-versions
       - name: Check workspace with minimum versions
-        run: cargo +1.88.0 check --workspace
+        run: cargo +${{ needs.rust.outputs.rust_stable }} check --workspace
 
   nix:
-    needs: check-paths
-    if: github.event.pull_request.draft == false && needs.check-paths.outputs.rust == 'true'
+    needs: rust
+    if: github.event.pull_request.draft == false && needs.rust.outputs.rust == 'true'
     name: "Nix | ${{ matrix.name }}"
     runs-on: ${{ matrix.os }}
     strategy:
